@@ -38,6 +38,7 @@ import { TagsPrint, TagRun } from './screens/Mundo.jsx';
 import { Lente } from './screens/Lente.jsx';
 import { Finder } from './screens/Finder.jsx';
 import { Cuadres } from './screens/Cuadres.jsx';
+import { Career } from './screens/Career.jsx';
 import { startSync, syncNow, connectGoogle, syncConfig } from './app/sync.js';
 import { handleGoogleRedirect } from './app/google.js';
 import { toast } from './ui/kit.jsx';
@@ -108,6 +109,7 @@ function ScreenBody({ route }) {
     case 'personas': return <People />;
     case 'aprender': return <Learn />;
     case 'enfoque': return <Focus />;
+    case 'carrera': return <Career query={q} />;
     case 'personaje': return <Character />;
     case 'posada': return <Inn />;
     case 'tienda': return <Shop />;

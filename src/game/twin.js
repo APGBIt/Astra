@@ -24,6 +24,7 @@ import { workInfo, workHours, fmtWorkShort } from './ledger.js';
 import { shopOf, runningLow, expiring } from './shop.js';
 import { plusOf, ensurePlus } from './plus.js';
 import { cuadreOutlook } from './cuadres.js';
+import { careerSummary } from './career.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -152,8 +153,19 @@ function growthParts(s, from, to) {
 function workParts(s, from, to) {
   const n = diffDays(from, to) + 1;
   const out = [];
-  const ever = (s.attrs && s.attrs.laborales > 0) || (s.focus || []).length;
+  const cs = safe(() => careerSummary(s, to));
+  const ever = (s.attrs && s.attrs.laborales > 0) || (s.focus || []).length || (cs && cs.started);
   if (!ever) return out;
+  // 2.2: crecimiento laboral — retos aplicados en las últimas 4 semanas frente a tu meta semanal, y las reuniones
+  // uno a uno al día.
+  if (cs && cs.started) {
+    const goal = 4 * (cs.streak.goal || 1);
+    out.push(part('Crecimiento laboral', (cs.r28 / goal) * 100, `${cuantos(cs.r28, 'reto aplicado', 'retos aplicados')} en 4 semanas (meta ${goal})`, 35));
+    if (cs.team.length) {
+      const late = cs.team.filter((t) => t.state === 'late').length;
+      out.push(part('Uno a uno', (1 - late / cs.team.length) * 100, late ? `${cuantos(late, 'reunión atrasada', 'reuniones atrasadas')} de ${cs.team.length}` : 'Reuniones uno a uno al día', 25));
+    }
+  }
   const fo = (s.focus || []).filter((f) => f.day >= from && f.day <= to && !f.broken);
   if ((s.focus || []).length) {
     const perWeek = (fo.reduce((a, f) => a + (f.minutes || 0), 0) / n) * 7;

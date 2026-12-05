@@ -28,6 +28,7 @@ import { ActivityCard, ExerciseSheet, MedsCard, MedsSheet, MedSheet, TrendsCard 
 import { SuppPlanCard } from './Nutrition.jsx';
 import { PlateCard } from './Plate.jsx';
 import { TrainingCard, RoutinePlayer } from './Training.jsx';
+import { CareerCard } from './Career.jsx';
 import { ROUTINE } from '../game/routines.js';
 import { ReadinessCard, CheckInSheet, LoadCard, SleepNeedNote, VitalsCard, VitalSheet, HabitsEffectCard, LongTermCard, LabsCard } from './Vitals.jsx';
 
@@ -505,6 +506,7 @@ export function Focus() {
       <main class="screen">
         <TopBar backTo="/areas" />
         <AreaHeader area="laborales" />
+        <CareerCard s={s} today={today} />
         <section class="card" aria-label="Nueva sesión de enfoque">
           <h2 class="h2">Sesión de enfoque</h2>
           <div class="field"><label for="fl">¿En qué te vas a enfocar?</label><input id="fl" class="input" value={label} maxLength={60} onInput={(e) => setLabel(e.currentTarget.value)} placeholder="Ej. Informe mensual" /></div>

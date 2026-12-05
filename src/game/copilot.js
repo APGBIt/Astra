@@ -23,6 +23,7 @@ import { reportDue } from './report.js';
 import { risks, systems, lifeIndex, SYSTEM } from './twin.js';
 import { kaizenRunning } from './lean.js';
 import { ensurePlus, plusOf } from './plus.js';
+import { careerNext } from './career.js';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const rd = (v) => `RD$${Math.round(v).toLocaleString('en-US')}`;
@@ -106,6 +107,16 @@ export function candidates(s, today, { hour = new Date().getHours(), minute = 0,
     if (m.cost > en.left) { score -= 25; why = `Pide ${m.cost} de energía y te queda ${en.left}. ${why}`; } else if (rdy && rdy.zone === 'rojo' && m.cost >= 2) { score -= 15; why = `Hoy tu preparación está baja: si puedes, hazla suave. ${why}`; } else if (rdy && rdy.zone === 'verde' && m.cost >= 2 && hour < 13) { score += 8; why = `Estás en tu mejor momento del día para lo que más cuesta. ${why}`; }
     if (weakSys && SYS_OF_AREA[m.area] === weakSys) { score += 6; why = `${why} ${SYSTEM[weakSys].name} es hoy tu sistema más bajo.`; }
     push({ id: `mision:${m.id}`, kind: 'mission', title: m.title, why, icon: 'sword', area: m.area, do: { type: 'mission', id: m.id }, href: `/mision/${m.id}`, mins: m.cost * 15, cost: m.cost, score });
+  }
+
+  // 2.2: crecimiento laboral — la lección de la semana, el reto, la prueba de nivel, las reuniones uno a uno.
+  const CAREER = { leer: [50, 5, 'book'], reto: [55, 15, 'briefcase'], examen: [60, 3, 'trophy'], uno: [64, 30, 'people'], autoeval: [40, 5, 'chart'], sug: [30, 1, 'compass'], foco: [34, 3, 'compass'], practica: [38, 5, 'edit'] };
+  for (const x of safe(() => careerNext(s, today), [])) {
+    const kind = x.k.split(':')[0];
+    const [base, mins, icon] = CAREER[kind] || [30, 5, 'briefcase'];
+    if (kind === 'foco' && !(s.attrs && s.attrs.laborales > 0)) continue; // solo a quien ya usa el área de trabajo
+    const late = kind === 'reto' ? Math.min(12, Math.max(0, (x.late || 0) - 2)) : 0;
+    push({ id: `carrera:${x.k}`, kind: 'career', title: x.title, why: x.why, icon, area: 'laborales', href: x.href, mins, score: base + late + (weakSys === 'trabajo' ? 6 : 0) + (hour >= 18 && kind !== 'uno' ? -6 : 0) });
   }
 
   // Plan de movimiento.

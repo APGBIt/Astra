@@ -18,6 +18,7 @@ import { nutrientOf } from './nutrients.js';
 import { shopOf, priceOf, wishInfo } from './shop.js';
 import { priceRows } from './prices.js';
 import { cuadreRows } from './cuadres.js';
+import { lessonRows, journalRows } from './career.js';
 import { aisleOf, qtyText } from './shoplex.js';
 import { labRows } from './labs.js';
 import { readiness, dayLoad, READY_ITEMS, HABITS } from './vitals.js';
@@ -66,6 +67,9 @@ export function buildTables(s, today) {
       ['Fecha', 'Hora', 'Cuenta', 'Tipo', 'Moneda', 'Astra calculaba', 'El banco decía', 'Diferencia', 'Resultado', 'Diferencia RD$', 'Se esperaba RD$', 'Estado', 'Motivo', 'Repartido en', 'Cómo se guardó', 'Nota'],
       s.money && s.plus ? cuadreRows(s) : [],
     ),
+    // 2.2: crecimiento laboral — cada lección con su reto y reflexión, y la bitácora de situaciones y feedback.
+    Lecciones: table(['Leída', 'Ruta', 'Nivel', 'Lección', 'Estado', 'Reto hecho', 'Qué pasó al aplicarlo', 'Reflexión'], s.plus ? lessonRows(s) : []),
+    'Bitácora laboral': table(['Fecha', 'Tipo', 'Ruta', 'Situación o feedback', 'Qué hice o qué haré', 'Resultado', 'Aprendizaje'], s.plus ? journalRows(s) : []),
     // Plan para salir de deudas.
     Deudas: table(
       ['Deuda', 'Tipo', 'Saldo RD$', 'Tasa anual %', 'Pago de cada mes', 'En el plan', 'Terminas', 'Método', 'Extra al mes'],

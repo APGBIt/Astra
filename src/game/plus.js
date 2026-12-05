@@ -9,8 +9,10 @@
 // - cfg: preferencias de lo nuevo (tiempo libre al día, copiloto en Hoy…).
 // - cuadres (2.1): cada vez que cuadras una cuenta con el banco, lo que sobró o faltó (ver cuadres.js).
 // - cierres (2.1): cómo terminó cada mes (lo que sobró o faltó del plan y de cada presupuesto).
+// - career (2.2): crecimiento laboral — rutas, lecciones, rangos, autoevaluaciones, bitácora, feedback y equipo.
 // - pron (2.1): lo que Astra pronosticaba para el mes, una vez por semana, para compararlo con lo que pasó.
 
+import { defaultCareer, cleanCareer } from './careerData.js';
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 export function defaultPlus() {
@@ -26,6 +28,7 @@ export function defaultPlus() {
     cuadres: [],
     cierres: {},
     pron: {},
+    career: defaultCareer(),
   };
 }
 
@@ -83,6 +86,7 @@ export function ensurePlus(s) {
     if (!isMonthKey(k) || !Array.isArray(p.pron[k])) { delete p.pron[k]; continue; }
     p.pron[k] = p.pron[k].filter((x) => isObj(x) && isDayKey(x.day) && Number.isFinite(Number(x.end))).slice(-8);
   }
+  p.career = cleanCareer(p.career);
   backfillCuadres(s, p);
   p.sim = { ...d.sim, ...(isObj(p.sim) ? p.sim : {}) };
   p.cfg = { ...d.cfg, ...(isObj(p.cfg) ? p.cfg : {}) };
@@ -94,7 +98,7 @@ export function ensurePlus(s) {
 // Lectura segura y sin tocar el estado: sirve aunque todavía no haya pasado por `ensurePlus` (datos viejos).
 // Para escribir se usa `ensurePlus(s)`.
 export function plusOf(s) {
-  return isObj(s.plus) && isObj(s.plus.snooze) && Array.isArray(s.plus.kaizen) && Array.isArray(s.plus.tags) && Array.isArray(s.plus.rules) && isObj(s.plus.sim) && isObj(s.plus.cfg) && Array.isArray(s.plus.cuadres) && isObj(s.plus.cierres) && isObj(s.plus.pron)
+  return isObj(s.plus) && isObj(s.plus.snooze) && Array.isArray(s.plus.kaizen) && Array.isArray(s.plus.tags) && Array.isArray(s.plus.rules) && isObj(s.plus.sim) && isObj(s.plus.cfg) && Array.isArray(s.plus.cuadres) && isObj(s.plus.cierres) && isObj(s.plus.pron) && isObj(s.plus.career)
     ? s.plus
     : ensurePlus({ plus: isObj(s.plus) ? JSON.parse(JSON.stringify(s.plus)) : null });
 }
