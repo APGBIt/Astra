@@ -16,6 +16,8 @@ import { ensurePlus, plusOf } from './plus.js';
 import { gainXP, addGold, uid, addWin, addTodo } from './logic.js';
 import { TRACKS, TRACK, LESSONS, LESSON, RANKS, LEVELS } from './careerContent.js';
 import { defaultCareer, MAX_FOCUS } from './careerData.js';
+import { COURSES, MODULE, MODULES } from './careerCourses.js';
+import { BOOKS, BOOK, PATH } from './careerBooks.js';
 
 export { defaultCareer, cleanCareer, MAX_FOCUS } from './careerData.js';
 
@@ -23,7 +25,7 @@ const txt = (v, n = 600) => String(v == null ? '' : v).trim().slice(0, n);
 const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-export const XP = { read: 5, reto: 20, refl: 5, case: 8, feedback: 5, oneOnOne: 8, assess: 15 };
+export const XP = { read: 5, reto: 20, refl: 5, case: 8, feedback: 5, oneOnOne: 8, assess: 15, modRead: 5, modEx: 10, modQuiz: 10, course: 50, bookStart: 5, bookPages: 3, bookDone: 40, path: 100 };
 export const PACE_DAYS = 6; // días entre leer una lección y poder abrir la siguiente (ritmo semanal)
 export const ASSESS_EVERY = 30;
 // Lo que pide cada nivel antes de su prueba, además de sus 2 lecciones: días en el nivel (desde que leíste su
@@ -144,12 +146,14 @@ export function saveReflection(s, id, text, today, ev = []) {
 // ---------- Prueba de nivel ----------
 
 // Las preguntas de la prueba de un nivel (las de sus lecciones), con las opciones en un orden fijo pero mezclado.
+// Mezcla las opciones de una pregunta en un orden fijo para cada semilla; devuelve la pregunta con la correcta reubicada.
+function shuffled([q, ops, a, why], seed, i) {
+  const order = ops.map((_, j) => j).sort((p, r) => ((p * 7 + seed * 3 + i * 5) % 11) - ((r * 7 + seed * 3 + i * 5) % 11));
+  return { q, ops: order.map((j) => ops[j]), a: order.indexOf(a), why };
+}
+
 export function examFor(track, level, seed = 1) {
-  return lessonsOf(track).filter((x) => x.level === level).map((x, i) => {
-    const [q, ops, a, why] = x.q;
-    const order = ops.map((_, j) => j).sort((p, r) => ((p * 7 + seed * 3 + i * 5) % 11) - ((r * 7 + seed * 3 + i * 5) % 11));
-    return { id: x.id, q, ops: order.map((j) => ops[j]), a: order.indexOf(a), why, lesson: x.t };
-  });
+  return lessonsOf(track).filter((x) => x.level === level).map((x, i) => ({ id: x.id, ...shuffled(x.q, seed, i), lesson: x.t }));
 }
 
 // `answers`: el índice elegido en cada pregunta (en el orden de examFor con la misma semilla). Se aprueba sin fallos.
@@ -320,8 +324,10 @@ export function careerSummary(s, today) {
   const ranks = TRACKS.map((t) => rankOf(s, t.id));
   const lessonsDone = Object.values(c.lessons).filter((x) => x.done).length;
   const r28 = retosIn(s, addDays(today, -27), today).length;
-  const started = Object.keys(c.lessons).length > 0 || c.focus.length > 0 || c.team.length > 0 || c.assess.length > 0;
-  return { started, lessonsDone, total: LESSONS.length, ranks, levelsPassed: ranks.reduce((a, b) => a + b, 0), r28, streak: weekStreak(s, today), team: teamStatus(s, today), focus: c.focus };
+  const started = Object.keys(c.lessons).length > 0 || c.focus.length > 0 || c.team.length > 0 || c.assess.length > 0 || Object.keys(c.courses).length > 0 || Object.keys(c.books).length > 0;
+  const modulesDone = MODULES.filter((m) => moduleState(s, m.id).done).length;
+  const booksRead = Object.values(c.books).filter((b) => b.state === 'leido').length;
+  return { modulesDone, modulesTotal: MODULES.length, booksRead, started, lessonsDone, total: LESSONS.length, ranks, levelsPassed: ranks.reduce((a, b) => a + b, 0), r28, streak: weekStreak(s, today), team: teamStatus(s, today), focus: c.focus };
 }
 
 // Lo que conviene hacer ahora en crecimiento laboral, de lo más a lo menos importante.
@@ -336,6 +342,7 @@ export function careerNext(s, today) {
     else if (it.todo === 'reto') out.push({ k: `reto:${it.lesson.id}`, title: `Reto: ${it.lesson.t}`, why: it.lesson.reto, href: `/carrera?leccion=${it.lesson.id}`, late: it.readDay ? diffDays(it.readDay, today) : 0 });
     else if (it.todo === 'leer') out.push({ k: `leer:${it.lesson.id}`, title: `Lección de la semana: ${it.lesson.t}`, why: `${it.ts.track.name}, nivel «${it.ts.levelName}». Cinco minutos de lectura y un reto para aplicarlo.`, href: `/carrera?leccion=${it.lesson.id}` });
   }
+  out.push(...learnNext(s, today));
   for (const t of teamStatus(s, today)) if (t.state === 'late' || t.state === 'today') out.push({ k: `uno:${t.m.id}`, title: `Reunión uno a uno con ${t.m.name}`, why: t.never ? 'Todavía no has tenido la primera.' : t.late > 0 ? `Tocaba hace ${t.late} ${t.late === 1 ? 'día' : 'días'}.` : 'Toca hoy.', href: `/carrera?ver=equipo&persona=${t.m.id}` });
   if (assessDue(s, today) && (c.assess.length || Object.keys(c.lessons).length >= 2)) out.push({ k: 'autoeval', title: c.assess.length ? 'Tu autoevaluación del mes' : 'Haz tu primera autoevaluación', why: 'Puntúa del 1 al 5 cada competencia y mira cuánto has crecido.', href: '/carrera?ver=progreso&autoeval=1' });
   // La competencia más baja de tu última autoevaluación, si no está en tu foco.
@@ -362,4 +369,246 @@ export function journalRows(s) {
     ...c.log.map((x) => [x.day, 'Situación', name(x.track), x.sit, x.act, x.res, x.learn]),
     ...c.feedback.map((x) => [x.day, x.kind === 'mejora' ? 'Feedback para mejorar' : 'Feedback positivo', name(x.track), `${from[x.from] || ''}${x.who ? ` (${x.who})` : ''}: ${x.text}`, x.action, '', '']),
   ].sort((a, b) => (a[0] < b[0] ? 1 : -1));
+}
+
+
+// ===================== 2.3: cursos, biblioteca y caminos =====================
+
+// ---------- Cursos ----------
+
+// Un módulo se abre al llegar a su nivel en la ruta. Se completa con la lectura, el ejercicio y las preguntas.
+export function moduleState(s, id) {
+  const m = MODULE[id];
+  if (!m) return null;
+  const st = careerOf(s).courses[id] || null;
+  const open = rankOf(s, m.track) >= m.level;
+  const done = !!(st && st.read && st.ex && st.quiz && st.quiz.pass);
+  return { m, st, open, done, state: done ? 'done' : st ? 'read' : open ? 'open' : 'locked' };
+}
+
+export function courseState(s, track) {
+  const c = COURSES[track];
+  const mods = c.modules.map((m) => moduleState(s, `${track}:${m.level}`));
+  const done = mods.filter((x) => x.done).length;
+  return { track: TRACK[track], course: c, mods, done, total: mods.length, cert: careerOf(s).certs[track] || null, next: mods.find((x) => !x.done && x.open) || null };
+}
+
+export function readModule(s, id, today, ev = []) {
+  const ms = moduleState(s, id);
+  if (!ms || !ms.open) return null;
+  const c = C(s);
+  if (!c.courses[id]) { c.courses[id] = { read: today, ex: '', exDay: null, quiz: null }; gainXP(s, 'laborales', XP.modRead, today, ev); }
+  return c.courses[id];
+}
+
+export function saveExercise(s, id, text, today, ev = []) {
+  const st = C(s).courses[id];
+  if (!st) return null;
+  const first = !st.ex;
+  st.ex = txt(text, 1500);
+  if (first && st.ex) { st.exDay = today; gainXP(s, 'laborales', XP.modEx, today, ev); afterModule(s, id, today, ev); }
+  return st;
+}
+
+export function moduleQuiz(id, seed = 1) {
+  const m = MODULE[id];
+  return m ? m.quiz.map((x, i) => shuffled(x, seed, i + m.level)) : [];
+}
+
+// Las preguntas del módulo; se aprueban sin fallos. El premio se da una sola vez.
+export function takeModuleQuiz(s, id, answers, today, ev = [], seed = 1) {
+  const st = C(s).courses[id];
+  if (!st) return null;
+  const qs = moduleQuiz(id, seed);
+  const right = qs.map((q, i) => Number(answers[i]) === q.a);
+  const score = right.filter(Boolean).length;
+  const pass = score === qs.length;
+  const prev = st.quiz || { tries: 0, best: 0, pass: null };
+  st.quiz = { tries: (prev.tries || 0) + 1, best: Math.max(prev.best || 0, score), pass: prev.pass || (pass ? today : null) };
+  if (pass && !prev.pass) { gainXP(s, 'laborales', XP.modQuiz, today, ev); addGold(s, 2, today); afterModule(s, id, today, ev); }
+  return { pass, score, total: qs.length, right };
+}
+
+// Al completar un módulo: si era el último del curso, el certificado; y el camino, si lo cierra.
+function afterModule(s, id, today, ev) {
+  const m = MODULE[id];
+  if (!moduleState(s, id).done) return;
+  const c = C(s);
+  if (!c.certs[m.track] && courseState(s, m.track).done === COURSES[m.track].modules.length) {
+    c.certs[m.track] = today;
+    gainXP(s, 'laborales', XP.course, today, ev);
+    addGold(s, 20, today);
+    addWin(s, { title: `Completé el curso «${COURSES[m.track].name}»`, scope: 'profesional', type: 'aprendizaje', skills: [TRACK[m.track].name], impact: `${COURSES[m.track].modules.length} módulos con su lectura, ejercicio y prueba.` }, today, ev);
+  }
+  checkPath(s, today, ev);
+}
+
+// ---------- Biblioteca ----------
+
+export function allBooks(s) {
+  return [...BOOKS, ...careerOf(s).myBooks.map((b) => ({ ...b, mine: true, tracks: b.track ? [b.track] : [], ideas: [], why: '' }))];
+}
+export const bookOf = (s, id) => BOOK[id] || (careerOf(s).myBooks.find((b) => b.id === id) ? { ...careerOf(s).myBooks.find((b) => b.id === id), mine: true, tracks: [], ideas: [], why: '' } : null);
+export const bookState = (s, id) => careerOf(s).books[id] || null;
+
+export function addMyBook(s, p) {
+  const t = txt(p.t, 120);
+  if (!t) return null;
+  const x = { id: `bk${uid()}`, t, a: txt(p.a, 100), track: TRACK[p.track] ? p.track : '' };
+  C(s).myBooks.push(x);
+  return x;
+}
+export function removeMyBook(s, id) { const c = C(s); c.myBooks = c.myBooks.filter((b) => b.id !== id); delete c.books[id]; }
+
+export function wantBook(s, id) {
+  if (!bookOf(s, id)) return null;
+  const c = C(s);
+  if (!c.books[id]) c.books[id] = { state: 'quiero', page: 0, pages: null, start: null, end: null, due: null, rate: null, idea: '', apply: '', log: [] };
+  return c.books[id];
+}
+export function dropBook(s, id) { delete C(s).books[id]; }
+
+// Empezar a leer: cuántas páginas tiene y, si quieres, para cuándo terminarlo.
+export function startBook(s, id, { pages = null, weeks = null } = {}, today, ev = []) {
+  const b = wantBook(s, id);
+  if (!b) return null;
+  const first = !b.start;
+  b.state = 'leyendo';
+  b.start = b.start || today;
+  b.end = null;
+  if (Number(pages) > 0) b.pages = Math.min(5000, Math.round(Number(pages)));
+  if (Number(weeks) > 0) b.due = addDays(today, Math.round(Number(weeks)) * 7);
+  if (first) gainXP(s, 'laborales', XP.bookStart, today, ev);
+  checkPath(s, today, ev);
+  return b;
+}
+
+// Avance de lectura: la página en la que vas. Da XP una vez al día si avanzaste 10 páginas o más.
+export function logPages(s, id, page, today, ev = []) {
+  const b = C(s).books[id];
+  if (!b || b.state !== 'leyendo') return null;
+  const p = Math.max(0, Math.round(Number(page) || 0));
+  const capped = b.pages ? Math.min(p, b.pages) : p;
+  const gain = capped - (b.page || 0);
+  b.page = capped;
+  const already = b.log.some((x) => x.day === today && x.xp);
+  b.log.push({ day: today, page: capped, xp: gain >= 10 && !already });
+  if (b.log.length > 120) b.log.splice(0, b.log.length - 120);
+  if (gain >= 10 && !already) gainXP(s, 'laborales', XP.bookPages, today, ev);
+  return b;
+}
+
+// Ritmo: cuántas páginas al día hacen falta para terminar en la fecha, y a cuántas vas.
+export function readingPace(s, id, today) {
+  const b = bookState(s, id);
+  if (!b || b.state !== 'leyendo' || !b.pages) return null;
+  const left = Math.max(0, b.pages - (b.page || 0));
+  const days = b.due ? Math.max(1, diffDays(today, b.due)) : null;
+  const since = b.start ? Math.max(1, diffDays(b.start, today) + 1) : 1;
+  const perDay = (b.page || 0) / since;
+  return { left, days, need: days ? Math.ceil(left / days) : null, perDay: Math.round(perDay * 10) / 10, eta: perDay > 0 ? addDays(today, Math.ceil(left / perDay)) : null, pct: (b.page || 0) / b.pages, late: !!(b.due && b.due < today) };
+}
+
+// Terminar un libro: lo que te llevas y cómo lo aplicarás. Queda como logro profesional.
+export function finishBook(s, id, { rate = null, idea = '', apply = '' } = {}, today, ev = []) {
+  const bk = bookOf(s, id);
+  const b = wantBook(s, id);
+  if (!b || b.state === 'leido') return null;
+  b.state = 'leido';
+  b.start = b.start || today;
+  b.end = today;
+  if (b.pages) b.page = b.pages;
+  b.rate = [1, 2, 3, 4, 5].includes(Number(rate)) ? Number(rate) : null;
+  b.idea = txt(idea, 600);
+  b.apply = txt(apply, 400);
+  gainXP(s, 'laborales', XP.bookDone, today, ev);
+  addGold(s, 15, today);
+  addWin(s, { title: `Terminé de leer «${bk.t}»`, scope: 'profesional', type: 'aprendizaje', skills: (bk.tracks || []).map((k) => TRACK[k] && TRACK[k].name).filter(Boolean), impact: b.idea ? `Me llevo: ${b.idea}` : (bk.a ? `De ${bk.a}.` : '') }, today, ev);
+  checkPath(s, today, ev);
+  return b;
+}
+
+// ---------- Caminos de aprendizaje ----------
+
+export function choosePath(s, id, today) {
+  const p = PATH[id];
+  if (!p) return null;
+  const c = C(s);
+  c.path = { id, start: today, done: null };
+  c.focus = [...p.tracks].slice(0, MAX_FOCUS);
+  for (const st of p.steps) if (st.startsWith('book:')) wantBook(s, st.slice(5));
+  return c.path;
+}
+export function leavePath(s) { C(s).path = null; }
+
+function stepState(s, step) {
+  if (step.startsWith('book:')) {
+    const id = step.slice(5);
+    const b = bookState(s, id);
+    return { kind: 'book', id, book: BOOK[id], done: !!(b && b.state === 'leido'), open: true, reading: !!(b && b.state === 'leyendo'), st: b };
+  }
+  const ms = moduleState(s, step);
+  return { kind: 'module', id: step, module: ms.m, done: ms.done, open: ms.open, st: ms.st, needRank: ms.m.level };
+}
+
+export function pathState(s, today) {
+  const cp = careerOf(s).path;
+  if (!cp) return null;
+  const p = PATH[cp.id];
+  const steps = p.steps.map((x) => stepState(s, x));
+  const done = steps.filter((x) => x.done).length;
+  const weeks = Math.floor(diffDays(cp.start, today) / 7);
+  return { path: p, cp, steps, done, total: steps.length, pct: done / steps.length, next: steps.find((x) => !x.done && x.open) || steps.find((x) => !x.done) || null, weeks, finished: !!cp.done };
+}
+
+function checkPath(s, today, ev) {
+  const c = C(s);
+  if (!c.path || c.path.done) return;
+  const ps = pathState(s, today);
+  if (ps && ps.done === ps.total) {
+    c.path.done = today;
+    gainXP(s, 'laborales', XP.path, today, ev);
+    addGold(s, 30, today);
+    addWin(s, { title: `Completé el camino «${ps.path.name}»`, scope: 'profesional', type: 'aprendizaje', skills: ps.path.tracks.map((k) => TRACK[k].name), impact: `${ps.total} pasos entre cursos y libros en ${Math.max(1, ps.weeks)} semanas.` }, today, ev);
+  }
+}
+
+// Lo que toca en cursos y lecturas (para careerNext).
+export function learnNext(s, today) {
+  const out = [];
+  const ps = pathState(s, today);
+  if (ps && !ps.finished && ps.next) {
+    const n = ps.next;
+    if (n.kind === 'module' && n.open) out.push({ k: `modulo:${n.id}`, title: `Curso: ${n.module.t}`, why: `Siguiente paso de tu camino «${ps.path.name}» (${ps.done} de ${ps.total}). Lectura, ejercicio y dos preguntas.`, href: `/carrera?modulo=${encodeURIComponent(n.id)}` });
+    else if (n.kind === 'book' && !n.reading) out.push({ k: `libro:${n.id}`, title: `Empieza a leer «${n.book.t}»`, why: `Siguiente paso de tu camino «${ps.path.name}».`, href: `/carrera?libro=${n.id}` });
+  } else if (!ps) {
+    for (const k of careerOf(s).focus) {
+      const cs = courseState(s, k);
+      if (cs.next) { out.push({ k: `modulo:${cs.next.m.id}`, title: `Curso: ${cs.next.m.t}`, why: `${cs.course.name}, módulo ${cs.next.m.level + 1} de ${cs.total}.`, href: `/carrera?modulo=${encodeURIComponent(cs.next.m.id)}` }); break; }
+    }
+  }
+  for (const [id, b] of Object.entries(careerOf(s).books)) {
+    if (b.state !== 'leyendo') continue;
+    const last = b.log.length ? b.log[b.log.length - 1].day : b.start;
+    if (last && diffDays(last, today) >= 4) {
+      const bk = bookOf(s, id);
+      if (bk) out.push({ k: `lectura:${id}`, title: `Sigue con «${bk.t}»`, why: b.pages ? `Vas en la página ${b.page || 0} de ${b.pages}.` : `Hace ${diffDays(last, today)} días que no anotas avance.`, href: `/carrera?libro=${id}` });
+    }
+  }
+  return out;
+}
+
+// Para Drive.
+export function courseRows(s) {
+  return Object.entries(careerOf(s).courses).map(([id, st]) => {
+    const m = MODULE[id];
+    return [st.read, COURSES[m.track].name, `${m.level + 1}. ${m.t}`, moduleState(s, id).done ? 'Completo' : 'En curso', st.ex || '', st.quiz && st.quiz.pass ? 'Aprobada' : st.quiz ? 'Pendiente' : ''];
+  }).sort((a, b) => (a[0] < b[0] ? 1 : -1));
+}
+export function bookRows(s) {
+  const lbl = { quiero: 'Quiero leerlo', leyendo: 'Leyendo', leido: 'Leído' };
+  return Object.entries(careerOf(s).books).map(([id, b]) => {
+    const bk = bookOf(s, id) || { t: id, a: '' };
+    return [bk.t, bk.a || '', lbl[b.state], b.start || '', b.end || '', b.pages ? `${b.page || 0} de ${b.pages}` : b.page ? String(b.page) : '', b.rate || '', b.idea || '', b.apply || ''];
+  });
 }

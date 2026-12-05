@@ -18,7 +18,7 @@ import { nutrientOf } from './nutrients.js';
 import { shopOf, priceOf, wishInfo } from './shop.js';
 import { priceRows } from './prices.js';
 import { cuadreRows } from './cuadres.js';
-import { lessonRows, journalRows } from './career.js';
+import { lessonRows, journalRows, courseRows, bookRows } from './career.js';
 import { aisleOf, qtyText } from './shoplex.js';
 import { labRows } from './labs.js';
 import { readiness, dayLoad, READY_ITEMS, HABITS } from './vitals.js';
@@ -69,6 +69,8 @@ export function buildTables(s, today) {
     ),
     // 2.2: crecimiento laboral — cada lección con su reto y reflexión, y la bitácora de situaciones y feedback.
     Lecciones: table(['Leída', 'Ruta', 'Nivel', 'Lección', 'Estado', 'Reto hecho', 'Qué pasó al aplicarlo', 'Reflexión'], s.plus ? lessonRows(s) : []),
+    Cursos: table(['Empezado', 'Curso', 'Módulo', 'Estado', 'Ejercicio', 'Prueba'], s.plus ? courseRows(s) : []),
+    Lecturas: table(['Libro', 'Autor', 'Estado', 'Empezado', 'Terminado', 'Páginas', 'Valoración', 'Idea que me llevo', 'Cómo lo aplicaré'], s.plus ? bookRows(s) : []),
     'Bitácora laboral': table(['Fecha', 'Tipo', 'Ruta', 'Situación o feedback', 'Qué hice o qué haré', 'Resultado', 'Aprendizaje'], s.plus ? journalRows(s) : []),
     // Plan para salir de deudas.
     Deudas: table(

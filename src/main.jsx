@@ -95,7 +95,7 @@ function ScreenBody({ route }) {
     case 'expediente': return b ? <RecordSection id={b} /> : <Record />;
     case 'recibo': return <Receipt />;
     case 'finanzas': return <Finance query={q} />;
-    case 'cuadres': return <Cuadres query={q} />;
+    case 'cuadres': return <Cuadres key={q ? q.toString() : ''} query={q} />;
     case 'importar': return <Import query={q} />;
     case 'camino': return <Path query={q} />;
     case 'meta': return <NewGoal query={q} />;
@@ -109,7 +109,8 @@ function ScreenBody({ route }) {
     case 'personas': return <People />;
     case 'aprender': return <Learn />;
     case 'enfoque': return <Focus />;
-    case 'carrera': return <Career query={q} />;
+    // La dirección decide la pestaña y la hoja abierta: si cambia estando ya en la pantalla, se rehace.
+    case 'carrera': return <Career key={q ? q.toString() : ''} query={q} />;
     case 'personaje': return <Character />;
     case 'posada': return <Inn />;
     case 'tienda': return <Shop />;

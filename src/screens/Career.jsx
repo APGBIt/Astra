@@ -12,9 +12,13 @@ import {
   careerOf, trackState, toggleFocus, setPace, readLesson, completeReto, undoReto, saveReflection, examFor, takeExam, weekPlan,
   careerNext, lastAssess, assessDue, addAssessment, assessTrend, addCase, removeCase, addFeedback, removeFeedback, addMember,
   updateMember, removeMember, logOneOnOne, teamStatus, careerSummary, FEEDBACK_FROM, ONE_ON_ONE_EVERY, MAX_FOCUS, XP, LEVEL_DAYS, LEVEL_CASES,
+  moduleState, courseState, readModule, saveExercise, moduleQuiz, takeModuleQuiz, allBooks, bookOf, bookState, addMyBook, removeMyBook,
+  wantBook, dropBook, startBook, logPages, readingPace, finishBook, choosePath, leavePath, pathState,
 } from '../game/career.js';
+import { COURSES, MODULE, MODULES } from '../game/careerCourses.js';
+import { BOOKS, PATHS, PATH } from '../game/careerBooks.js';
 
-const TABS = [['semana', 'Semana'], ['rutas', 'Rutas'], ['progreso', 'Progreso'], ['bitacora', 'Bitácora'], ['equipo', 'Equipo']];
+const TABS = [['semana', 'Semana'], ['cursos', 'Cursos'], ['rutas', 'Rutas'], ['biblioteca', 'Biblioteca'], ['progreso', 'Progreso'], ['bitacora', 'Bitácora'], ['equipo', 'Equipo']];
 const C = 'laborales';
 const color = () => areaColor(C);
 const soft = () => areaSoft(C);
@@ -32,13 +36,16 @@ export function Career({ query }) {
   const s = useApp();
   const today = s.energy.day;
   const q = (k) => (query ? query.get(k) : null);
-  const [tab, setTab] = useState(() => (TABS.some(([k]) => k === q('ver')) ? q('ver') : q('ruta') ? 'rutas' : 'semana'));
+  const [tab, setTab] = useState(() => (TABS.some(([k]) => k === q('ver')) ? q('ver') : q('ruta') ? 'rutas' : q('modulo') || q('camino') ? 'cursos' : q('libro') ? 'biblioteca' : 'semana'));
   const [sheet, setSheet] = useState(() => {
     if (q('leccion') && LESSON[q('leccion')]) return { kind: 'lesson', id: q('leccion') };
     if (q('ruta') && TRACK[q('ruta')]) return { kind: q('examen') ? 'exam' : 'track', id: q('ruta') };
     if (q('persona')) return { kind: 'member', id: q('persona') };
     if (q('autoeval')) return { kind: 'assess' };
     if (q('nueva')) return { kind: 'case', track: TRACK[q('nueva')] ? q('nueva') : '' };
+    if (q('modulo') && MODULE[q('modulo')]) return { kind: 'module', id: q('modulo') };
+    if (q('libro')) return { kind: 'book', id: q('libro') };
+    if (q('camino') && PATH[q('camino')]) return { kind: 'path', id: q('camino') };
     return null;
   });
   const close = () => setSheet(null);
@@ -49,7 +56,9 @@ export function Career({ query }) {
         <TopBar backTo="/enfoque" title="Crecimiento laboral" heading />
         <ScrollTabs tabs={TABS} value={tab} onChange={setTab} label="Secciones de crecimiento laboral" sticky />
         {tab === 'semana' && <Week s={s} today={today} c={c} setSheet={setSheet} setTab={setTab} />}
+        {tab === 'cursos' && <Courses s={s} today={today} c={c} setSheet={setSheet} />}
         {tab === 'rutas' && <Tracks s={s} today={today} c={c} setSheet={setSheet} />}
+        {tab === 'biblioteca' && <Library s={s} today={today} c={c} setSheet={setSheet} />}
         {tab === 'progreso' && <Progress s={s} today={today} c={c} setSheet={setSheet} />}
         {tab === 'bitacora' && <Journal s={s} c={c} setSheet={setSheet} />}
         {tab === 'equipo' && <Team s={s} today={today} setSheet={setSheet} />}
@@ -63,6 +72,11 @@ export function Career({ query }) {
       {sheet && sheet.kind === 'feedback' && <FeedbackSheet onClose={close} item={sheet.item} />}
       {sheet && sheet.kind === 'newMember' && <MemberForm onClose={close} />}
       {sheet && sheet.kind === 'member' && <MemberSheet s={s} today={today} id={sheet.id} onClose={close} />}
+      {sheet && sheet.kind === 'path' && <PathSheet s={s} today={today} id={sheet.id} onClose={close} onModule={(id) => setSheet({ kind: 'module', id })} onBook={(id) => setSheet({ kind: 'book', id })} />}
+      {sheet && sheet.kind === 'course' && <CourseSheet s={s} id={sheet.id} onClose={close} onModule={(id) => setSheet({ kind: 'module', id })} />}
+      {sheet && sheet.kind === 'module' && <ModuleSheet s={s} today={today} id={sheet.id} onClose={close} onBook={(id) => setSheet({ kind: 'book', id })} onCourse={(id) => setSheet({ kind: 'course', id })} />}
+      {sheet && sheet.kind === 'book' && <BookSheet s={s} today={today} id={sheet.id} onClose={close} onModule={(id) => setSheet({ kind: 'module', id })} />}
+      {sheet && sheet.kind === 'myBook' && <MyBookForm onClose={close} />}
     </>
   );
 }
@@ -72,7 +86,7 @@ export function Career({ query }) {
 function Week({ s, today, c, setSheet, setTab }) {
   const wp = weekPlan(s, today);
   const sum = careerSummary(s, today);
-  const extra = careerNext(s, today).filter((x) => /^(uno|autoeval|sug)/.test(x.k));
+  const extra = careerNext(s, today).filter((x) => /^(uno|autoeval|sug|modulo|libro|lectura)/.test(x.k));
   // Al empezar se eligen las rutas con calma y luego «Empezar».
   const [picking, setPicking] = useState(() => !c.focus.length);
   if (picking || !c.focus.length) {
@@ -107,8 +121,10 @@ function Week({ s, today, c, setSheet, setTab }) {
               if (x.k.startsWith('uno:')) setSheet({ kind: 'member', id: x.k.slice(4) });
               else if (x.k === 'autoeval') setSheet({ kind: 'assess' });
               else if (x.k.startsWith('sug:')) setSheet({ kind: 'track', id: x.k.slice(4) });
+              else if (x.k.startsWith('modulo:')) setSheet({ kind: 'module', id: x.k.slice(7) });
+              else if (x.k.startsWith('libro:') || x.k.startsWith('lectura:')) setSheet({ kind: 'book', id: x.k.slice(x.k.indexOf(':') + 1) });
             }}>
-              <span class="tile sm" style={{ background: soft(), color: color() }}><Icon name={x.k.startsWith('uno') ? 'people' : x.k === 'autoeval' ? 'chart' : 'compass'} size={17} /></span>
+              <span class="tile sm" style={{ background: soft(), color: color() }}><Icon name={x.k.startsWith('uno') ? 'people' : x.k === 'autoeval' ? 'chart' : /^(modulo|libro|lectura)/.test(x.k) ? 'book' : 'compass'} size={17} /></span>
               <span class="stack-xs grow" style={{ minWidth: 0 }}><span class="semi">{x.title}</span><span class="tiny muted semi">{x.why}</span></span>
               <Icon name="right" size={15} />
             </button>
@@ -428,7 +444,7 @@ function Progress({ s, today, c, setSheet }) {
             </div>
           ))}
         </div>
-        <span class="tiny muted">{sum.lessonsDone} de {sum.total} lecciones con su reto · {sum.r28} retos en las últimas 4 semanas.</span>
+        <span class="tiny muted">{sum.lessonsDone} de {sum.total} lecciones con su reto · {sum.modulesDone} de {sum.modulesTotal} módulos de cursos · {plural(sum.booksRead, 'libro leído', 'libros leídos')} · {sum.r28} retos en las últimas 4 semanas.</span>
       </section>
 
       <section class="card" aria-label="Ritmo">
@@ -691,5 +707,336 @@ export function CareerCard({ s, today }) {
       </div>
       {next && <span class="small"><b>{next.title}</b>{next.k.startsWith('leer') || next.k.startsWith('foco') ? '' : ` — ${next.why}`}</span>}
     </a>
+  );
+}
+
+
+// ===================== 2.3: Cursos, caminos y biblioteca =====================
+
+const STEP_ICON = { done: 'check', open: 'play', locked: 'lock' };
+
+function Courses({ s, today, c, setSheet }) {
+  const ps = pathState(s, today);
+  return (
+    <>
+      {ps ? <PathCard ps={ps} today={today} setSheet={setSheet} /> : (
+        <section class="card" aria-label="Caminos de aprendizaje">
+          <span class="eyebrow" style={{ color: color() }}>Caminos de aprendizaje</span>
+          <h2 class="h2">¿Hacia dónde quieres crecer?</h2>
+          <span class="small muted">Un camino combina módulos de los cursos y libros en un orden pensado para una meta. Al elegirlo, sus rutas pasan a tu foco.</span>
+          <div class="stack-xs">
+            {PATHS.map((p) => (
+              <button key={p.id} type="button" class="lrow" style={{ minHeight: 64 }} onClick={() => setSheet({ kind: 'path', id: p.id })}>
+                <span class="tile sm" style={{ background: soft(), color: color() }}><Icon name={p.icon} size={17} /></span>
+                <span class="stack-xs grow" style={{ minWidth: 0 }}><span class="semi">{p.name}</span><span class="tiny muted">{p.for}</span></span>
+                <span class="tiny semi muted" style={{ whiteSpace: 'nowrap' }}>~{p.weeks} sem.</span>
+                <Icon name="right" size={15} />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+      <h2 class="h2" style={{ margin: '6px 0 0' }}>Cursos</h2>
+      <p class="small muted" style={{ margin: 0 }}>Uno por ruta, con 4 módulos. Cada módulo se abre al llegar a su nivel en la ruta: lectura, un libro para profundizar, un ejercicio sobre tu trabajo y dos preguntas.</p>
+      {TRACKS.map((t) => {
+        const cs = courseState(s, t.id);
+        const inFocus = c.focus.includes(t.id);
+        return (
+          <button key={t.id} type="button" class="card tight" onClick={() => setSheet({ kind: 'course', id: t.id })} style={{ textAlign: 'left', color: 'var(--ink)' }}>
+            <div class="row">
+              <span class="tile" style={{ background: soft(), color: color() }}><Icon name={t.icon} /></span>
+              <span class="stack-xs grow" style={{ minWidth: 0 }}>
+                <span class="strong">{cs.course.name}</span>
+                <span class="tiny muted semi">{cs.done} de {cs.total} módulos{cs.next ? ` · sigue: ${cs.next.m.t}` : cs.done < cs.total ? ' · el siguiente se abre al subir de nivel' : ''}</span>
+              </span>
+              {cs.cert ? <span class="chip sm tone-good"><Icon name="trophy" size={13} />Completo</span> : inFocus ? <span class="chip sm">En foco</span> : null}
+            </div>
+            <div class="row" style={{ gap: 4 }} aria-hidden="true">{cs.mods.map((m, i) => <span key={i} style={{ flex: 1, height: 6, borderRadius: 4, background: m.done ? color() : m.open ? soft() : 'var(--soft)', outline: m.open && !m.done ? `1px solid ${color()}` : 'none' }} />)}</div>
+          </button>
+        );
+      })}
+    </>
+  );
+}
+
+function PathCard({ ps, today, setSheet }) {
+  const p = ps.path;
+  const n = ps.next;
+  return (
+    <section class="card" aria-label={`Camino: ${p.name}`}>
+      <div class="between-c"><span class="eyebrow" style={{ color: color() }}>Tu camino</span><span class="tiny muted semi">Semana {ps.weeks + 1} de ~{p.weeks}</span></div>
+      <button type="button" class="row" style={{ background: 'none', border: 0, padding: 0, textAlign: 'left', color: 'var(--ink)', cursor: 'pointer' }} onClick={() => setSheet({ kind: 'path', id: p.id })}>
+        <span class="tile" style={{ background: soft(), color: color() }}><Icon name={p.icon} /></span>
+        <span class="stack-xs grow"><span class="strong">{p.name}</span><span class="tiny muted semi">{ps.done} de {ps.total} pasos</span></span>
+        <Icon name="right" size={16} />
+      </button>
+      <Bar value={ps.pct} color={color()} label={`${ps.done} de ${ps.total} pasos del camino`} />
+      {ps.finished ? <div class="note tone-good" style={{ margin: 0 }}><Icon name="trophy" size={18} /><span>¡Camino completo! Quedó en tus logros. Puedes elegir otro.</span></div> : n && (
+        <div class="stack-sm">
+          <span class="small"><span class="tiny semi muted" style={{ display: 'block' }}>SIGUIENTE PASO</span>{n.kind === 'book' ? <>Leer <b>«{n.book.t}»</b>, de {n.book.a}</> : <><b>{n.module.t}</b> · {COURSES[n.module.track].name}</>}</span>
+          {n.kind === 'module' && !n.open ? <span class="tiny muted">Se abre al llegar al nivel {n.needRank + 1} de {TRACK[n.module.track].name}. Sigue con tus lecciones de la semana.</span> : (
+            <button type="button" class="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setSheet(n.kind === 'book' ? { kind: 'book', id: n.id } : { kind: 'module', id: n.id })}><Icon name="book" size={17} />{n.kind === 'book' ? (n.reading ? 'Anotar avance' : 'Ver el libro') : n.st ? 'Continuar' : 'Empezar'}</button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function PathSheet({ s, today, id, onClose, onModule, onBook }) {
+  const p = PATH[id];
+  const cur = careerOf(s).path;
+  const mine = cur && cur.id === id;
+  const ps = mine ? pathState(s, today) : null;
+  const steps = ps ? ps.steps : p.steps.map((x) => (x.startsWith('book:') ? { kind: 'book', id: x.slice(5), book: BOOKS.find((b) => b.id === x.slice(5)) } : { kind: 'module', id: x, module: MODULE[x] }));
+  return (
+    <Sheet onClose={onClose} label={p.name}>
+      <SheetHead title={p.name} onClose={onClose} />
+      <span class="small">{p.desc}</span>
+      <span class="tiny muted semi">{p.for} Unas {p.weeks} semanas · rutas: {p.tracks.map((k) => TRACK[k].name).join(', ')}.</span>
+      <div class="stack-xs" role="list" aria-label="Pasos">
+        {steps.map((st, i) => {
+          const state = st.done ? 'done' : ps && st.kind === 'module' && !st.open ? 'locked' : 'open';
+          return (
+            <button key={st.id} type="button" role="listitem" class="lrow" style={{ minHeight: 54 }} onClick={() => (st.kind === 'book' ? onBook(st.id) : onModule(st.id))}>
+              <span class="tile sm" style={{ background: state === 'done' ? color() : soft(), color: state === 'done' ? 'var(--on-accent, #fff)' : color(), fontWeight: 800 }}>{state === 'done' ? <Icon name="check" size={15} /> : state === 'locked' ? <Icon name="lock" size={15} /> : i + 1}</span>
+              <span class="stack-xs grow" style={{ minWidth: 0 }}>
+                <span class="semi">{st.kind === 'book' ? `Libro: ${st.book.t}` : st.module.t}</span>
+                <span class="tiny muted semi">{st.kind === 'book' ? st.book.a : `${COURSES[st.module.track].name} · nivel ${st.module.level + 1}`}{state === 'locked' ? ' · se abre al llegar a ese nivel' : ''}</span>
+              </span>
+              <Icon name="right" size={15} />
+            </button>
+          );
+        })}
+      </div>
+      {!mine && <button type="button" class="btn" onClick={async () => {
+        if (cur && !(await ask(`Ya sigues «${PATH[cur.id].name}». ¿Cambiar a este camino? Tu avance en cursos y libros se conserva.`, { ok: 'Cambiar' }))) return;
+        act((st, d) => choosePath(st, id, d)); toast(`Camino «${p.name}» elegido. Tu foco ahora: ${p.tracks.map((k) => TRACK[k].name).join(', ')}`, 'map'); onClose();
+      }}><Icon name="play" size={18} fill />Empezar este camino</button>}
+      {mine && <button type="button" class="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={async () => { if (await ask('¿Dejar este camino? Tu avance en cursos y libros se conserva.', { ok: 'Dejar' })) { act((st) => leavePath(st)); onClose(); } }}>Dejar este camino</button>}
+    </Sheet>
+  );
+}
+
+function CourseSheet({ s, id, onClose, onModule }) {
+  const cs = courseState(s, id);
+  return (
+    <Sheet onClose={onClose} label={cs.course.name}>
+      <SheetHead title={cs.course.name} onClose={onClose} />
+      <span class="small">{cs.course.intro}</span>
+      {cs.cert && <div class="note tone-good" style={{ margin: 0 }}><Icon name="trophy" size={18} /><span>Curso completo el {fmtDay(cs.cert)}.</span></div>}
+      {cs.mods.map((ms) => (
+        <button key={ms.m.id} type="button" class="lrow" style={{ minHeight: 60, opacity: ms.open ? 1 : 0.65 }} onClick={() => onModule(ms.m.id)}>
+          <span class="tile sm" style={{ background: ms.done ? color() : soft(), color: ms.done ? 'var(--on-accent, #fff)' : color() }}><Icon name={ms.done ? 'check' : ms.open ? 'book' : 'lock'} size={16} /></span>
+          <span class="stack-xs grow" style={{ minWidth: 0 }}>
+            <span class="semi">{ms.m.level + 1}. {ms.m.t}</span>
+            <span class="tiny muted semi">{LEVELS[ms.m.level]} · {ms.m.mins} min{ms.done ? ' · completo' : ms.st ? ' · en curso' : ms.open ? '' : ` · se abre al llegar al nivel ${ms.m.level + 1}`}</span>
+          </span>
+          <Icon name="right" size={15} />
+        </button>
+      ))}
+    </Sheet>
+  );
+}
+
+function ModuleSheet({ s, today, id, onClose, onBook, onCourse }) {
+  const ms = moduleState(s, id);
+  const m = ms.m;
+  const t = TRACK[m.track];
+  useEffect(() => { if (ms.open && !ms.st) { act((st, d, ev) => readModule(st, id, d, ev)); toast(`Módulo abierto · +${XP.modRead} XP de Oficio`, 'book'); } }, [id]);
+  const st = careerOf(s).courses[id];
+  const [ex, setEx] = useState(st ? st.ex : '');
+  const [seed] = useState(() => 1 + ((st && st.quiz && st.quiz.tries) || 0));
+  const qs = useMemo(() => moduleQuiz(id, seed), [id, seed]);
+  const [ans, setAns] = useState({});
+  const [res, setRes] = useState(null);
+  const bk = bookOf(s, m.libro.id);
+  const bst = bookState(s, m.libro.id);
+  if (!ms.open) {
+    return (
+      <Sheet onClose={onClose} label={m.t}>
+        <SheetHead title={m.t} onClose={onClose} />
+        <div class="note"><Icon name="lock" size={18} /><span>Este módulo se abre cuando llegues al nivel {m.level + 1} («{LEVELS[m.level]}») de {t.name}. Avanza con las lecciones y retos de esa ruta.</span></div>
+        <button type="button" class="btn sm ghost" style={{ alignSelf: 'flex-start' }} onClick={() => onCourse(m.track)}>Ver el curso</button>
+      </Sheet>
+    );
+  }
+  const quizPassed = st && st.quiz && st.quiz.pass;
+  return (
+    <Sheet onClose={onClose} label={m.t}>
+      <SheetHead title={m.t} onClose={onClose} />
+      <button type="button" class="link-btn" style={{ alignSelf: 'flex-start', minHeight: 30, color: color() }} onClick={() => onCourse(m.track)}><Icon name={t.icon} size={15} />{COURSES[m.track].name} · módulo {m.level + 1} de 4 · {m.mins} min</button>
+      {m.pasaje.map((p, i) => <p key={i} style={{ margin: 0, fontSize: 16.5, lineHeight: 1.55 }}>{p}</p>)}
+      <button type="button" class="card tight" style={{ boxShadow: 'none', background: soft(), margin: 0, textAlign: 'left', color: 'var(--ink)' }} onClick={() => onBook(m.libro.id)}>
+        <span class="tiny semi" style={{ color: color() }}>PARA PROFUNDIZAR</span>
+        <span class="row" style={{ gap: 10, alignItems: 'flex-start' }}>
+          <Icon name="book" size={20} />
+          <span class="stack-xs grow"><span class="semi">{bk.t}</span><span class="tiny muted semi">{bk.a}{bst ? ` · ${bst.state === 'leido' ? 'leído' : bst.state === 'leyendo' ? 'leyendo' : 'en tu lista'}` : ''}</span><span class="small">{m.libro.foco}</span></span>
+          <Icon name="right" size={15} />
+        </span>
+      </button>
+      <div class="field"><label for="md-ex">Ejercicio: {m.ejercicio}</label><textarea id="md-ex" class="input" rows={4} maxLength={1500} value={ex} onInput={(e) => setEx(e.currentTarget.value)} /></div>
+      <button type="button" class="btn sm soft" style={{ alignSelf: 'flex-start' }} disabled={!ex.trim() || (st && ex === st.ex)} onClick={() => { const first = !(st && st.ex); act((s2, d, ev) => saveExercise(s2, id, ex, d, ev)); toast(first ? `Ejercicio guardado · +${XP.modEx} XP` : 'Ejercicio guardado', 'edit'); }}><Icon name="check" size={16} />Guardar ejercicio</button>
+      <span class="label" style={{ marginBottom: 0 }}>Comprueba lo aprendido</span>
+      {quizPassed && !res ? <div class="note tone-good" style={{ margin: 0 }}><Icon name="check" size={18} /><span>Prueba aprobada el {fmtShort(st.quiz.pass)}.</span></div> : (
+        <>
+          {qs.map((q, i) => (
+            <fieldset key={i} class="stack-xs" style={{ border: 0, padding: 0, margin: 0 }}>
+              <legend class="semi" style={{ marginBottom: 6 }}>{i + 1}. {q.q}</legend>
+              {q.ops.map((o, j) => {
+                const picked = ans[i] === j; const show = !!res; const ok = show && j === q.a; const bad = show && picked && j !== q.a;
+                return (
+                  <button key={j} type="button" class="lrow" aria-pressed={picked ? 'true' : 'false'} disabled={show} onClick={() => setAns({ ...ans, [i]: j })}
+                    style={{ minHeight: 46, borderRadius: 12, padding: '8px 12px', border: `2px solid ${ok ? 'var(--good)' : bad ? 'var(--vit)' : picked ? color() : 'var(--line)'}`, marginBottom: 6, opacity: show && !ok && !bad ? 0.6 : 1 }}>
+                    <span class="small grow" style={{ textAlign: 'left' }}>{o}</span>{ok && <Icon name="check" size={16} />}{bad && <Icon name="close" size={16} />}
+                  </button>
+                );
+              })}
+              {res && <span class="tiny muted">{q.why}</span>}
+            </fieldset>
+          ))}
+          {!res && <button type="button" class="btn" disabled={qs.some((_, i) => ans[i] == null)} onClick={() => { const r = act((s2, d, ev) => takeModuleQuiz(s2, id, qs.map((_, i) => ans[i]), d, ev, seed)); setRes(r); if (r && r.pass) toast('¡Prueba aprobada!', 'sparkle'); }}><Icon name="check" size={18} />Comprobar</button>}
+          {res && !res.pass && <div class="note tone-xp" style={{ margin: 0 }}><Icon name="info" size={18} /><span>{res.score} de {res.total}. Relee la lectura y vuelve a intentarlo: las opciones cambian de orden.</span></div>}
+        </>
+      )}
+      {ms.done || (res && res.pass && st && st.ex) ? <div class="note tone-good" style={{ margin: 0 }}><Icon name="trophy" size={18} /><span>Módulo completo.{courseState(s, m.track).cert ? ' ¡Y el curso entero!' : ''}</span></div> : st && (!st.ex || !quizPassed) ? <span class="tiny muted">Para completar el módulo: {[!st.ex && 'guarda el ejercicio', !quizPassed && 'aprueba las dos preguntas'].filter(Boolean).join(' y ')}.</span> : null}
+    </Sheet>
+  );
+}
+
+// ---------- Biblioteca ----------
+
+function Library({ s, today, c, setSheet }) {
+  const [f, setF] = useState('foco');
+  const books = allBooks(s);
+  const reading = books.filter((b) => (c.books[b.id] || {}).state === 'leyendo');
+  const want = books.filter((b) => (c.books[b.id] || {}).state === 'quiero');
+  const read = books.filter((b) => (c.books[b.id] || {}).state === 'leido');
+  const recs = BOOKS.filter((b) => !c.books[b.id]).filter((b) => (f === 'todos' ? true : f === 'foco' ? (c.focus.length ? b.tracks.some((k) => c.focus.includes(k)) : true) : b.tracks.includes(f)));
+  const row = (b, sub) => (
+    <button key={b.id} type="button" class="lrow" style={{ minHeight: 60 }} onClick={() => setSheet({ kind: 'book', id: b.id })}>
+      <span class="tile sm" style={{ background: soft(), color: color() }}><Icon name="book" size={17} /></span>
+      <span class="stack-xs grow" style={{ minWidth: 0 }}><span class="semi">{b.t}</span><span class="tiny muted semi">{sub || b.a}</span></span>
+      <Icon name="right" size={15} />
+    </button>
+  );
+  return (
+    <>
+      {reading.length > 0 && (
+        <section class="card" aria-label="Leyendo">
+          <h2 class="h2">Leyendo</h2>
+          {reading.map((b) => {
+            const st = c.books[b.id]; const pc = readingPace(s, b.id, today);
+            return (
+              <button key={b.id} type="button" class="stack-xs" style={{ background: 'none', border: 0, padding: '6px 0', textAlign: 'left', color: 'var(--ink)', cursor: 'pointer' }} onClick={() => setSheet({ kind: 'book', id: b.id })}>
+                <span class="semi">{b.t}</span>
+                {st.pages ? <Bar value={st.page / st.pages} color={color()} label={`Página ${st.page} de ${st.pages}`} /> : null}
+                <span class="tiny muted semi">{st.pages ? `Página ${st.page || 0} de ${st.pages}` : 'Sin número de páginas'}{pc && pc.need ? ` · ${pc.late ? 'pasó la fecha que te pusiste' : `para terminar ${whenTxt(st.due, today)}: ${plural(pc.need, 'página', 'páginas')} al día`}` : ''}</span>
+              </button>
+            );
+          })}
+        </section>
+      )}
+      {want.length > 0 && <section class="card flush" aria-label="Quiero leer"><div style={{ padding: '14px 0 4px' }}><h2 class="h2">Quiero leer</h2></div>{want.map((b) => row(b))}</section>}
+      <section class="card flush" aria-label="Recomendados">
+        <div style={{ padding: '14px 0 4px' }} class="stack-xs">
+          <h2 class="h2">Recomendados</h2>
+          <span class="small muted">Libros clásicos y actuales sobre cada tema. Las ideas clave están resumidas para que sepas qué buscar; leer el libro completo es otra cosa.</span>
+          <div class="chips" role="group" aria-label="Filtrar por ruta">
+            <TChip sm on={f === 'foco'} onClick={() => setF('foco')}>Mi foco</TChip>
+            <TChip sm on={f === 'todos'} onClick={() => setF('todos')}>Todos</TChip>
+            {TRACKS.map((t) => <TChip key={t.id} sm on={f === t.id} onClick={() => setF(t.id)}>{t.name}</TChip>)}
+          </div>
+        </div>
+        {recs.length ? recs.map((b) => row(b, `${b.a} · ${b.why}`)) : <p class="small muted" style={{ padding: '0 0 12px' }}>Ya tienes en tu lista todos los de este tema.</p>}
+      </section>
+      {read.length > 0 && <section class="card flush" aria-label="Leídos"><div style={{ padding: '14px 0 4px' }}><h2 class="h2">Leídos ({read.length})</h2></div>{read.map((b) => row(b, `${b.a}${c.books[b.id].rate ? ` · ${'★'.repeat(c.books[b.id].rate)}` : ''}`))}</section>}
+      <button type="button" class="btn sm soft" style={{ alignSelf: 'flex-start' }} onClick={() => setSheet({ kind: 'myBook' })}><Icon name="plus" size={17} />Agregar un libro mío</button>
+    </>
+  );
+}
+
+function BookSheet({ s, today, id, onClose, onModule }) {
+  const b = bookOf(s, id);
+  const st = bookState(s, id);
+  const [pages, setPages] = useState(st && st.pages ? String(st.pages) : '');
+  const [weeks, setWeeks] = useState(4);
+  const [page, setPage] = useState(st && st.page ? String(st.page) : '');
+  const [fin, setFin] = useState(null);
+  if (!b) return null;
+  const pc = readingPace(s, id, today);
+  const usedIn = MODULES.filter((m) => m.libro.id === id);
+  return (
+    <Sheet onClose={onClose} label={b.t}>
+      <SheetHead title={b.t} onClose={onClose} />
+      <span class="small muted semi">{b.a}{b.y ? ` · ${b.y}` : ''}{b.mine ? ' · agregado por ti' : ''}</span>
+      {b.why && <span class="small">{b.why}</span>}
+      {b.ideas && b.ideas.length > 0 && (
+        <div class="stack-xs">
+          <span class="label">Ideas clave (resumidas por Astra)</span>
+          {b.ideas.map((x, i) => <span key={i} class="row small" style={{ alignItems: 'flex-start', gap: 8 }}><Icon name="sparkle" size={15} />{x}</span>)}
+        </div>
+      )}
+      {usedIn.length > 0 && <span class="tiny muted">Se usa en: {usedIn.map((m, i) => <button key={m.id} type="button" class="link-btn" style={{ minHeight: 28, padding: 0, color: color() }} onClick={() => onModule(m.id)}>{i ? ', ' : ''}{m.t}</button>)}</span>}
+
+      {!st && (
+        <div class="row wrap" style={{ gap: 8 }}>
+          <button type="button" class="btn sm" onClick={() => act((x) => wantBook(x, id))}><Icon name="plus" size={16} />Quiero leerlo</button>
+        </div>
+      )}
+      {st && st.state === 'quiero' && (
+        <div class="card tight" style={{ boxShadow: 'none', background: 'var(--soft)', margin: 0 }}>
+          <span class="strong">Empezar a leer</span>
+          <div class="field"><label for="bk-p">¿Cuántas páginas tiene? (opcional)</label><input id="bk-p" class="input" inputMode="numeric" value={pages} onInput={(e) => setPages(e.currentTarget.value.replace(/\D/g, ''))} /></div>
+          <span class="label">Terminarlo en</span>
+          <div class="chips" role="group" aria-label="Terminarlo en">{[2, 4, 6, 8].map((w) => <TChip key={w} sm on={weeks === w} onClick={() => setWeeks(w)}>{w} semanas</TChip>)}</div>
+          <button type="button" class="btn" onClick={() => { act((x, d, ev) => startBook(x, id, { pages: Number(pages) || null, weeks }, d, ev)); toast(`¡A leer! · +${XP.bookStart} XP`, 'book'); }}><Icon name="book" size={18} />Empezar</button>
+        </div>
+      )}
+      {st && st.state === 'leyendo' && !fin && (
+        <div class="card tight" style={{ boxShadow: 'none', background: 'var(--soft)', margin: 0 }}>
+          <span class="strong">Tu lectura</span>
+          {st.pages ? <Bar value={(st.page || 0) / st.pages} color={color()} label={`Página ${st.page || 0} de ${st.pages}`} /> : null}
+          <span class="small muted">{st.pages ? `Página ${st.page || 0} de ${st.pages}` : `Vas en la página ${st.page || 0}`}{st.start ? ` · empezaste el ${fmtShort(st.start)}` : ''}</span>
+          {pc && <span class="small">{pc.late ? 'Pasó la fecha que te pusiste. ' : pc.need ? `Para terminar ${whenTxt(st.due, today)}: ${plural(pc.need, 'página', 'páginas')} al día. ` : ''}{pc.eta && pc.perDay > 0 ? `A tu ritmo (${pc.perDay} al día) lo terminas ${whenTxt(pc.eta, today)}.` : ''}</span>}
+          <div class="field"><label for="bk-pg">¿En qué página vas?</label><input id="bk-pg" class="input" inputMode="numeric" value={page} onInput={(e) => setPage(e.currentTarget.value.replace(/\D/g, ''))} /></div>
+          <div class="row wrap" style={{ gap: 8 }}>
+            <button type="button" class="btn sm" disabled={!page} onClick={() => { const before = st.page || 0; act((x, d, ev) => logPages(x, id, page, d, ev)); toast(Number(page) - before >= 10 ? `Avance guardado · +${XP.bookPages} XP` : 'Avance guardado', 'book'); }}><Icon name="check" size={16} />Guardar avance</button>
+            <button type="button" class="btn sm soft" onClick={() => setFin({ rate: null, idea: '', apply: '' })}><Icon name="trophy" size={16} />Lo terminé</button>
+          </div>
+        </div>
+      )}
+      {fin && (
+        <div class="card tight" style={{ boxShadow: 'none', background: 'var(--soft)', margin: 0 }}>
+          <span class="strong">¡Terminaste el libro!</span>
+          <span class="label">¿Qué tal te pareció?</span>
+          <div class="chips" role="group" aria-label="Valoración">{[1, 2, 3, 4, 5].map((v) => <TChip key={v} sm on={fin.rate === v} label={`${v} de 5`} onClick={() => setFin({ ...fin, rate: v })}>{'★'.repeat(v)}</TChip>)}</div>
+          <div class="field"><label for="bk-i">La idea que más te llevas</label><textarea id="bk-i" class="input" rows={2} maxLength={600} value={fin.idea} onInput={(e) => setFin({ ...fin, idea: e.currentTarget.value })} /></div>
+          <div class="field"><label for="bk-a">¿Cómo la aplicarás en tu trabajo?</label><input id="bk-a" class="input" maxLength={400} value={fin.apply} onInput={(e) => setFin({ ...fin, apply: e.currentTarget.value })} /></div>
+          <button type="button" class="btn" onClick={() => { act((x, d, ev) => finishBook(x, id, fin, d, ev)); toast(`¡Libro terminado! · +${XP.bookDone} XP y 15 de oro`, 'trophy'); setFin(null); }}><Icon name="check" size={18} />Guardar</button>
+        </div>
+      )}
+      {st && st.state === 'leido' && (
+        <div class="stack-xs">
+          <div class="note tone-good" style={{ margin: 0 }}><Icon name="trophy" size={18} /><span>Leído el {fmtDay(st.end)}{st.rate ? ` · ${'★'.repeat(st.rate)}` : ''}.</span></div>
+          {st.idea && <span class="small"><b>Te llevas:</b> {st.idea}</span>}
+          {st.apply && <span class="small"><b>Lo aplicarás:</b> {st.apply}</span>}
+        </div>
+      )}
+      {st && <button type="button" class="link-btn" style={{ alignSelf: 'flex-start', minHeight: 30, color: 'var(--vit-ink)' }} onClick={async () => { if (await ask(b.mine ? '¿Quitar este libro de tu biblioteca?' : '¿Quitarlo de tu lista? Se borra su avance.', { ok: 'Quitar', danger: true })) { act((x) => (b.mine ? removeMyBook(x, id) : dropBook(x, id))); onClose(); } }}>Quitar de mi biblioteca</button>}
+    </Sheet>
+  );
+}
+
+function MyBookForm({ onClose }) {
+  const [p, setP] = useState({ t: '', a: '', track: '' });
+  return (
+    <Sheet onClose={onClose} label="Agregar un libro">
+      <SheetHead title="Agregar un libro" onClose={onClose} />
+      <div class="field"><label for="mb-t">Título</label><input id="mb-t" class="input" maxLength={120} value={p.t} onInput={(e) => setP({ ...p, t: e.currentTarget.value })} ref={focusOnMount} /></div>
+      <div class="field"><label for="mb-a">Autor (opcional)</label><input id="mb-a" class="input" maxLength={100} value={p.a} onInput={(e) => setP({ ...p, a: e.currentTarget.value })} /></div>
+      <div class="field"><label for="mb-r">Competencia</label><TrackSelect id="mb-r" value={p.track} onChange={(v) => setP({ ...p, track: v })} /></div>
+      <button type="button" class="btn" disabled={!p.t.trim()} onClick={() => { act((x, d) => { const b = addMyBook(x, p, d); if (b) wantBook(x, b.id); }); toast('Libro agregado a tu lista', 'book'); onClose(); }}><Icon name="check" size={18} />Agregar</button>
+    </Sheet>
   );
 }

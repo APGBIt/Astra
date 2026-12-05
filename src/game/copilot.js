@@ -110,7 +110,7 @@ export function candidates(s, today, { hour = new Date().getHours(), minute = 0,
   }
 
   // 2.2: crecimiento laboral — la lección de la semana, el reto, la prueba de nivel, las reuniones uno a uno.
-  const CAREER = { leer: [50, 5, 'book'], reto: [55, 15, 'briefcase'], examen: [60, 3, 'trophy'], uno: [64, 30, 'people'], autoeval: [40, 5, 'chart'], sug: [30, 1, 'compass'], foco: [34, 3, 'compass'], practica: [38, 5, 'edit'] };
+  const CAREER = { leer: [50, 5, 'book'], reto: [55, 15, 'briefcase'], examen: [60, 3, 'trophy'], uno: [64, 30, 'people'], autoeval: [40, 5, 'chart'], sug: [30, 1, 'compass'], foco: [34, 3, 'compass'], practica: [38, 5, 'edit'], modulo: [42, 12, 'book'], libro: [30, 2, 'book'], lectura: [36, 20, 'book'] };
   for (const x of safe(() => careerNext(s, today), [])) {
     const kind = x.k.split(':')[0];
     const [base, mins, icon] = CAREER[kind] || [30, 5, 'briefcase'];
