@@ -6,7 +6,7 @@ import { Icon } from '../ui/icons.jsx';
 import { TopBar, Nav, ScrollTabs, Sheet, SheetHead, TChip, Bar, Empty, plural, toast, ask, areaColor, areaSoft, focusOnMount } from '../ui/kit.jsx';
 import { act, useApp } from '../app/store.js';
 import { go } from '../app/router.js';
-import { fmtShort, fmtDay, diffDays, DAYS } from '../app/dates.js';
+import { fmtShort, fmtDay, diffDays, addDays, DAYS } from '../app/dates.js';
 import { TRACKS, TRACK, LESSON, LEVELS, LEVEL_HINT, RANKS, SCALE } from '../game/careerContent.js';
 import {
   careerOf, trackState, toggleFocus, setPace, readLesson, completeReto, undoReto, saveReflection, examFor, takeExam, weekPlan,
@@ -14,6 +14,7 @@ import {
   updateMember, removeMember, logOneOnOne, teamStatus, careerSummary, FEEDBACK_FROM, ONE_ON_ONE_EVERY, MAX_FOCUS, XP, LEVEL_DAYS, LEVEL_CASES,
   moduleState, courseState, readModule, saveExercise, moduleQuiz, takeModuleQuiz, allBooks, bookOf, bookState, addMyBook, removeMyBook,
   wantBook, dropBook, startBook, logPages, readingPace, finishBook, choosePath, leavePath, pathState,
+  reviewDue, answerReview, reviewStats, careerReportText, REVIEW_DAYS,
 } from '../game/career.js';
 import { COURSES, MODULE, MODULES } from '../game/careerCourses.js';
 import { BOOKS, PATHS, PATH } from '../game/careerBooks.js';
@@ -46,6 +47,8 @@ export function Career({ query }) {
     if (q('modulo') && MODULE[q('modulo')]) return { kind: 'module', id: q('modulo') };
     if (q('libro')) return { kind: 'book', id: q('libro') };
     if (q('camino') && PATH[q('camino')]) return { kind: 'path', id: q('camino') };
+    if (q('repaso')) return { kind: 'review' };
+    if (q('informe')) return { kind: 'report' };
     return null;
   });
   const close = () => setSheet(null);
@@ -77,6 +80,8 @@ export function Career({ query }) {
       {sheet && sheet.kind === 'module' && <ModuleSheet s={s} today={today} id={sheet.id} onClose={close} onBook={(id) => setSheet({ kind: 'book', id })} onCourse={(id) => setSheet({ kind: 'course', id })} />}
       {sheet && sheet.kind === 'book' && <BookSheet s={s} today={today} id={sheet.id} onClose={close} onModule={(id) => setSheet({ kind: 'module', id })} />}
       {sheet && sheet.kind === 'myBook' && <MyBookForm onClose={close} />}
+      {sheet && sheet.kind === 'review' && <ReviewSheet s={s} today={today} onClose={close} />}
+      {sheet && sheet.kind === 'report' && <ReportSheet s={s} today={today} onClose={close} />}
     </>
   );
 }
@@ -112,6 +117,7 @@ function Week({ s, today, c, setSheet, setTab }) {
 
       {wp.items.map((it) => <FocusCard key={it.ts.track.id} it={it} today={today} setSheet={setSheet} />)}
       {c.focus.length < MAX_FOCUS && <button type="button" class="btn sm soft" style={{ alignSelf: 'flex-start' }} onClick={() => setTab('rutas')}><Icon name="plus" size={17} />Agregar otra ruta a tu foco</button>}
+      <ReviewCard s={s} today={today} onOpen={() => setSheet({ kind: 'review' })} />
 
       {extra.length > 0 && (
         <section class="card flush" aria-label="También toca">
@@ -432,6 +438,12 @@ function Progress({ s, today, c, setSheet }) {
             {tr.some((x) => x.first && x.first !== x.last) && <span class="tiny muted">La raya marca dónde empezaste.</span>}
           </div>
         )}
+      </section>
+
+      <section class="card" aria-label="Informe de crecimiento">
+        <h2 class="h2">Informe de crecimiento</h2>
+        <span class="small muted">Tus competencias, formación, lecturas, prácticas, situaciones y feedback de un período, listo para copiar en tu autoevaluación de desempeño o llevar a una conversación con tu jefe.</span>
+        <button type="button" class="btn sm" style={{ alignSelf: 'flex-start' }} onClick={() => setSheet({ kind: 'report' })}><Icon name="note" size={17} />Ver mi informe</button>
       </section>
 
       <section class="card" aria-label="Rangos">
@@ -1037,6 +1049,101 @@ function MyBookForm({ onClose }) {
       <div class="field"><label for="mb-a">Autor (opcional)</label><input id="mb-a" class="input" maxLength={100} value={p.a} onInput={(e) => setP({ ...p, a: e.currentTarget.value })} /></div>
       <div class="field"><label for="mb-r">Competencia</label><TrackSelect id="mb-r" value={p.track} onChange={(v) => setP({ ...p, track: v })} /></div>
       <button type="button" class="btn" disabled={!p.t.trim()} onClick={() => { act((x, d) => { const b = addMyBook(x, p, d); if (b) wantBook(x, b.id); }); toast('Libro agregado a tu lista', 'book'); onClose(); }}><Icon name="check" size={18} />Agregar</button>
+    </Sheet>
+  );
+}
+
+
+// ===================== 2.4: repaso espaciado e informe =====================
+
+function ReviewCard({ s, today, onOpen }) {
+  const st = reviewStats(s, today);
+  if (!st.total) return null;
+  return (
+    <section class="card" aria-label="Repaso">
+      <div class="row">
+        <span class="tile" style={{ background: soft(), color: color() }}><Icon name="sparkle" /></span>
+        <span class="stack-xs grow" style={{ minWidth: 0 }}>
+          <span class="strong">Repaso de lo aprendido</span>
+          <span class="tiny muted semi">{st.due ? `${plural(st.due, 'pregunta pendiente', 'preguntas pendientes')}` : 'Nada pendiente hoy'} · {st.mastered} de {st.total} dominadas</span>
+        </span>
+      </div>
+      <span class="small muted">Lo que aprendiste vuelve a preguntarse a los {REVIEW_DAYS.join(', ')} días. Así no se olvida.</span>
+      {st.due > 0 && <button type="button" class="btn sm" style={{ alignSelf: 'flex-start' }} onClick={onOpen}><Icon name="play" size={16} fill />Repasar ({Math.min(st.due, 10)})</button>}
+    </section>
+  );
+}
+
+function ReviewSheet({ s, today, onClose }) {
+  const [list] = useState(() => reviewDue(s, today, 10));
+  const [i, setI] = useState(0);
+  const [res, setRes] = useState(null);
+  const [score, setScore] = useState(0);
+  if (!list.length) return (<Sheet onClose={onClose} label="Repaso"><SheetHead title="Repaso" onClose={onClose} /><span class="small muted">No hay preguntas pendientes. Vuelve otro día.</span></Sheet>);
+  const done = i >= list.length;
+  const it = list[Math.min(i, list.length - 1)];
+  const pick = (j) => {
+    if (res) return;
+    const r = act((st, d, ev) => answerReview(st, it.id, it.ops[j], d, ev));
+    setRes({ ...r, j });
+    if (r && r.ok) setScore(score + 1);
+  };
+  return (
+    <Sheet onClose={onClose} label="Repaso">
+      <SheetHead title={done ? 'Repaso terminado' : `Repaso ${i + 1} de ${list.length}`} onClose={onClose} />
+      {done ? (
+        <>
+          <div class={`note ${score === list.length ? 'tone-good' : ''}`}><Icon name={score === list.length ? 'trophy' : 'check'} size={18} /><span>{score} de {list.length} correctas{score ? ` · +${score * XP.review} XP de Oficio` : ''}. Las que fallaste vuelven en 3 días; las que acertaste, más adelante.</span></div>
+          <button type="button" class="btn" onClick={onClose}>Listo</button>
+        </>
+      ) : (
+        <>
+          <Bar value={i / list.length} color={color()} label={`${i} de ${list.length}`} />
+          <span class="tiny semi" style={{ color: color() }}>{TRACK[it.track].name.toUpperCase()} · {it.src}</span>
+          <span class="semi" style={{ fontSize: 17 }}>{it.q}</span>
+          {it.ops.map((o, j) => {
+            const show = !!res; const ok = show && o === res.right; const bad = show && res.j === j && !res.ok;
+            return (
+              <button key={j} type="button" class="lrow" disabled={show} onClick={() => pick(j)} style={{ minHeight: 48, borderRadius: 12, padding: '8px 12px', border: `2px solid ${ok ? 'var(--good)' : bad ? 'var(--vit)' : 'var(--line)'}`, opacity: show && !ok && !bad ? 0.6 : 1 }}>
+                <span class="small grow" style={{ textAlign: 'left' }}>{o}</span>{ok && <Icon name="check" size={16} />}{bad && <Icon name="close" size={16} />}
+              </button>
+            );
+          })}
+          {res && <span class="small">{res.ok ? (res.mastered ? '¡Dominada! Ya no volverá a preguntarse. ' : `Bien. Vuelve en ${REVIEW_DAYS[res.box]} días. `) : 'Vuelve en 3 días. '}<span class="muted">{res.why}</span></span>}
+          {res && <button type="button" class="btn" onClick={() => { setRes(null); setI(i + 1); }}>{i + 1 < list.length ? 'Siguiente' : 'Ver resultado'}</button>}
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+const PERIODS = [['3m', 'Últimos 3 meses', 90], ['6m', 'Últimos 6 meses', 182], ['1a', 'Último año', 365], ['todo', 'Todo', 3650]];
+
+function ReportSheet({ s, today, onClose }) {
+  const [per, setPer] = useState('6m');
+  const days = PERIODS.find(([k]) => k === per)[2];
+  const from = addDays(today, -days);
+  const text = useMemo(() => careerReportText(s, from, today), [s, from, today]);
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(text); toast('Informe copiado: pégalo donde lo necesites', 'check'); }
+    catch { toast('No se pudo copiar. Selecciona el texto y cópialo a mano.', 'info'); }
+  };
+  const share = async () => {
+    try { await navigator.share({ title: 'Informe de crecimiento profesional', text }); }
+    catch (e) { if (e && e.name !== 'AbortError') copy(); }
+  };
+  return (
+    <Sheet onClose={onClose} label="Informe de crecimiento">
+      <SheetHead title="Informe de crecimiento" onClose={onClose} />
+      <div class="chips" role="group" aria-label="Período">{PERIODS.map(([k, l]) => <TChip key={k} sm on={per === k} onClick={() => setPer(k)}>{l}</TChip>)}</div>
+      <div class="card tight" style={{ boxShadow: 'none', background: 'var(--soft)', margin: 0, maxHeight: '48vh', overflow: 'auto' }}>
+        <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 14, lineHeight: 1.5, userSelect: 'text' }}>{text}</pre>
+      </div>
+      <div class="row wrap" style={{ gap: 8 }}>
+        <button type="button" class="btn sm" onClick={copy}><Icon name="copy" size={16} />Copiar</button>
+        {typeof navigator !== 'undefined' && navigator.share && <button type="button" class="btn sm soft" onClick={share}><Icon name="send" size={16} />Compartir</button>}
+      </div>
+      <span class="tiny muted">Sale de lo que registraste en Astra: rangos, autoevaluaciones, cursos, libros, retos, bitácora, feedback y reuniones uno a uno. Revísalo antes de entregarlo.</span>
     </Sheet>
   );
 }

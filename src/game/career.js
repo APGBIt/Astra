@@ -25,7 +25,7 @@ const txt = (v, n = 600) => String(v == null ? '' : v).trim().slice(0, n);
 const isDay = (d) => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-export const XP = { read: 5, reto: 20, refl: 5, case: 8, feedback: 5, oneOnOne: 8, assess: 15, modRead: 5, modEx: 10, modQuiz: 10, course: 50, bookStart: 5, bookPages: 3, bookDone: 40, path: 100 };
+export const XP = { read: 5, reto: 20, refl: 5, case: 8, feedback: 5, oneOnOne: 8, assess: 15, modRead: 5, modEx: 10, modQuiz: 10, course: 50, bookStart: 5, bookPages: 3, bookDone: 40, path: 100, review: 3 };
 export const PACE_DAYS = 6; // días entre leer una lección y poder abrir la siguiente (ritmo semanal)
 export const ASSESS_EVERY = 30;
 // Lo que pide cada nivel antes de su prueba, además de sus 2 lecciones: días en el nivel (desde que leíste su
@@ -611,4 +611,113 @@ export function bookRows(s) {
     const bk = bookOf(s, id) || { t: id, a: '' };
     return [bk.t, bk.a || '', lbl[b.state], b.start || '', b.end || '', b.pages ? `${b.page || 0} de ${b.pages}` : b.page ? String(b.page) : '', b.rate || '', b.idea || '', b.apply || ''];
   });
+}
+
+
+// ===================== 2.4: repaso espaciado e informe de crecimiento =====================
+
+// Las preguntas de lo que ya completaste vuelven a los 7, 21, 60 y 150 días. Si aciertas, pasa a la caja siguiente;
+// si fallas, vuelve en 3 días a la primera. Tras acertar en la última caja, queda dominada.
+export const REVIEW_DAYS = [7, 21, 60, 150];
+
+// Todas las preguntas que ya entraron al repaso: las de las lecciones con su reto hecho y las de los módulos aprobados.
+function reviewPool(s) {
+  const c = careerOf(s);
+  const out = [];
+  for (const [id, st] of Object.entries(c.lessons)) if (st.done && LESSON[id]) out.push({ id: `L:${id}`, from: st.done, q: LESSON[id].q, src: LESSON[id].t, track: LESSON[id].track });
+  for (const [id, st] of Object.entries(c.courses)) {
+    const m = MODULE[id];
+    if (m && st.quiz && st.quiz.pass) m.quiz.forEach((q, i) => out.push({ id: `M:${id}#${i}`, from: st.quiz.pass, q, src: m.t, track: m.track }));
+  }
+  return out;
+}
+
+const reviewOf = (s, item) => careerOf(s).review[item.id] || { box: 0, due: addDays(item.from, REVIEW_DAYS[0]), ok: 0, ko: 0 };
+
+export function reviewDue(s, today, limit = 10) {
+  return reviewPool(s).map((it) => ({ ...it, r: reviewOf(s, it) })).filter((it) => it.r.box < REVIEW_DAYS.length && it.r.due <= today)
+    .sort((a, b) => (a.r.due < b.r.due ? -1 : a.r.due > b.r.due ? 1 : 0)).slice(0, limit)
+    .map((it, i) => ({ ...it, ...shuffled(it.q, 1 + (it.r.ok + it.r.ko), i) }));
+}
+
+export function answerReview(s, id, choice, today, ev = []) {
+  const it = reviewPool(s).find((x) => x.id === id);
+  if (!it) return null;
+  const r = { ...reviewOf(s, it) };
+  const qq = shuffled(it.q, 1 + (r.ok + r.ko), 0);
+  // La respuesta llega como el texto elegido o como índice sobre las opciones originales; se compara con la correcta.
+  const ok = typeof choice === 'string' ? choice === it.q[1][it.q[2]] : Number(choice) === it.q[2];
+  if (ok) { r.box += 1; r.ok += 1; r.due = r.box < REVIEW_DAYS.length ? addDays(today, REVIEW_DAYS[r.box]) : today; gainXP(s, 'laborales', XP.review, today, ev); }
+  else { r.box = 0; r.ko += 1; r.due = addDays(today, 3); }
+  r.last = today;
+  C(s).review[id] = r;
+  return { ok, box: r.box, mastered: r.box >= REVIEW_DAYS.length, right: it.q[1][it.q[2]], why: it.q[3], qq };
+}
+
+export function reviewStats(s, today) {
+  const pool = reviewPool(s);
+  const rs = pool.map((it) => reviewOf(s, it));
+  return { total: pool.length, mastered: rs.filter((r) => r.box >= REVIEW_DAYS.length).length, due: rs.filter((r) => r.box < REVIEW_DAYS.length && r.due <= today).length };
+}
+
+// ---------- Informe de crecimiento (para tu evaluación de desempeño) ----------
+
+export function careerReport(s, from, to) {
+  const c = careerOf(s);
+  const inR = (d) => d && d >= from && d <= to;
+  const ranks = TRACKS.map((t) => ({ t, rank: rankOf(s, t.id), up: Object.entries(c.exams).filter(([k, e]) => k.startsWith(`${t.id}:`) && inR(e.pass)).length })).filter((x) => x.rank > 0);
+  const assess = c.assess.filter((x) => x.day <= to);
+  const first = assess.find((x) => x.day >= from) || assess[0] || null;
+  const last = assess[assess.length - 1] || null;
+  const assessCh = first && last && first !== last ? TRACKS.map((t) => ({ t, a: first.scores[t.id], b: last.scores[t.id] })).filter((x) => x.a && x.b) : [];
+  const retos = Object.entries(c.lessons).filter(([, st]) => inR(st.done)).map(([id, st]) => ({ l: LESSON[id], st })).sort((a, b) => (a.st.done < b.st.done ? 1 : -1));
+  const courses = Object.entries(c.certs).filter(([, d]) => inR(d)).map(([k, d]) => ({ name: COURSES[k].name, day: d }));
+  const modules = Object.entries(c.courses).filter(([id]) => moduleState(s, id).done).filter(([, st]) => inR(st.quiz && st.quiz.pass)).length;
+  const books = Object.entries(c.books).filter(([, b]) => b.state === 'leido' && inR(b.end)).map(([id, b]) => ({ bk: bookOf(s, id), b }));
+  const cases = c.log.filter((x) => inR(x.day));
+  const fb = c.feedback.filter((x) => inR(x.day));
+  const ones = c.team.flatMap((m) => m.notes.filter((n) => inR(n.day)).map((n) => ({ m, n })));
+  return { from, to, ranks, assessCh, first, last, retos, courses, modules, books, cases, fb, ones, people: new Set(ones.map((x) => x.m.id)).size };
+}
+
+const dmy = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}`;
+export function careerReportText(s, from, to) {
+  const r = careerReport(s, from, to);
+  const name = (s.profile && s.profile.name) || '';
+  const L = [];
+  L.push(`INFORME DE CRECIMIENTO PROFESIONAL${name ? ` — ${name}` : ''}`);
+  L.push(`Período: ${dmy(from)} al ${dmy(to)}`);
+  L.push('');
+  if (r.ranks.length) { L.push('Competencias desarrolladas'); for (const x of r.ranks) L.push(`• ${x.t.name}: ${RANKS[x.rank]}${x.up ? ` (subí ${x.up} ${x.up === 1 ? 'nivel' : 'niveles'} en el período)` : ''}`); L.push(''); }
+  if (r.assessCh.length) {
+    const moved = r.assessCh.filter((x) => x.a !== x.b).sort((x, y) => (y.b - y.a) - (x.b - x.a));
+    const same = r.assessCh.length - moved.length;
+    L.push(`Autoevaluación (1 a 5), del ${dmy(r.first.day)} al ${dmy(r.last.day)}`);
+    for (const x of moved) L.push(`• ${x.t.name}: ${x.a} → ${x.b}`);
+    if (same) L.push(`• ${same} ${same === 1 ? 'competencia se mantuvo' : 'competencias se mantuvieron'} igual`);
+    L.push('');
+  }
+  if (r.courses.length || r.modules) { L.push('Formación'); if (r.modules) L.push(`• ${r.modules} ${r.modules === 1 ? 'módulo completado' : 'módulos completados'}`); for (const x of r.courses) L.push(`• Curso completo: ${x.name} (${dmy(x.day)})`); L.push(''); }
+  if (r.books.length) { L.push('Lecturas'); for (const x of r.books) L.push(`• ${x.bk ? x.bk.t : ''}${x.bk && x.bk.a ? `, de ${x.bk.a}` : ''}${x.b.idea ? `. Me llevo: ${x.b.idea}` : ''}${x.b.apply ? `. Lo aplico: ${x.b.apply}` : ''}`); L.push(''); }
+  if (r.retos.length) { L.push(`Prácticas aplicadas en el trabajo (${r.retos.length})`); for (const x of r.retos.slice(0, 8)) L.push(`• ${x.l.t}${x.st.note ? `: ${x.st.note}` : ''}`); L.push(''); }
+  if (r.cases.length) {
+    L.push(`Situaciones manejadas (${r.cases.length})`);
+    for (const x of r.cases.slice(0, 8)) {
+      L.push(`• ${dmy(x.day)}${x.track && TRACK[x.track] ? ` — ${TRACK[x.track].name}` : ''}`);
+      L.push(`  Situación: ${x.sit}`);
+      if (x.act) L.push(`  Acción: ${x.act}`);
+      if (x.res) L.push(`  Resultado: ${x.res}`);
+      if (x.learn) L.push(`  Aprendizaje: ${x.learn}`);
+    }
+    L.push('');
+  }
+  if (r.fb.length) {
+    const pos = r.fb.filter((x) => x.kind !== 'mejora'); const mej = r.fb.filter((x) => x.kind === 'mejora');
+    L.push(`Feedback recibido (${pos.length} positivo, ${mej.length} para mejorar)`);
+    for (const x of r.fb.slice(0, 8)) L.push(`• ${x.kind === 'mejora' ? 'Para mejorar' : 'Positivo'}: ${x.text}${x.action ? ` → ${x.action}` : ''}`);
+    L.push('');
+  }
+  if (r.ones.length) { L.push('Gestión del equipo'); L.push(`• ${r.ones.length} ${r.ones.length === 1 ? 'reunión uno a uno' : 'reuniones uno a uno'} con ${r.people} ${r.people === 1 ? 'persona' : 'personas'}`); L.push(''); }
+  if (L.length <= 3) L.push('Todavía no hay registros en este período.');
+  return L.join('\n').trim();
 }

@@ -9,6 +9,7 @@ import { dosesFor } from './health.js';
 import { shopSummary, shopOf } from './shop.js';
 import { exPlan, planDone, PLAN_KIND, ROUTINE, routineMinutes } from './routines.js';
 import { weekOf } from './report.js';
+import { weekPlan, teamStatus, reviewDue } from './career.js';
 
 export const NOTIFY_KINDS = [
   { key: 'resumen', label: 'Resumen de la mañana', help: 'Misiones, pendientes y pagos del día.', time: 'morning' },
@@ -22,13 +23,14 @@ export const NOTIFY_KINDS = [
   { key: 'compras', label: 'Compras y despensa', help: 'Tu día de compras y lo que se vence pronto en la despensa.', time: 'morning' },
   { key: 'ejercicio', label: 'Plan de movimiento', help: 'En la tarde, el día que te toca fuerza, cardio o movilidad y aún no lo haces.', time: 'afternoon' },
   { key: 'pausas', label: 'Pausas activas', help: 'De lunes a viernes a las 10:30 y a las 3:30 p. m.: 5 minutos para moverte.', time: 'exact' },
+  { key: 'carrera', label: 'Crecimiento laboral', help: 'El lunes, tu lección de la semana; el jueves, si falta el reto; y el día de cada reunión uno a uno.', time: 'morning' },
   { key: 'informe', label: 'Informe de la semana', help: 'El domingo en la noche: lo que mejoró y lo que conviene mejorar.', time: 'evening' },
 ];
 
 export function defaultNotify() {
   return {
     on: false,
-    kinds: { resumen: true, pagos: true, misiones: true, posada: true, dejar: true, metas: true, animo: false, medicinas: true, compras: true, ejercicio: true, pausas: false, informe: true },
+    kinds: { resumen: true, pagos: true, misiones: true, posada: true, dejar: true, metas: true, animo: false, medicinas: true, compras: true, ejercicio: true, pausas: false, informe: true, carrera: true },
     morning: '08:00', afternoon: '17:30', evening: '20:30', quietFrom: '22:00', quietTo: '07:00',
   };
 }
@@ -173,6 +175,22 @@ function forDay(s, day, today, cfg) {
   }
   if (k.pausas && wd >= 1 && wd <= 5) {
     for (const t of ['10:30', '15:30']) out.push({ id: `${day}:pausa-${t}`, kind: 'pausas', day, at: atOf(day, t), title: 'Pausa activa', body: 'Párate y muévete 5 minutos: estírate, camina y descansa la vista.', url: '#/area/salud?rutina=pausa', tag: `astra-pausa-${t}` });
+  }
+
+  // Crecimiento laboral (2.4): el lunes, la lección de la semana; el jueves, el reto que falta; el repaso cuando hay
+  // preguntas pendientes; y cada reunión uno a uno el día que toca (o si ya se atrasó).
+  if (k.carrera && s.plus && s.plus.career) {
+    try {
+      const wp = weekPlan(s, day);
+      const leer = wp.items.filter((x) => x.todo === 'leer');
+      const reto = wp.items.filter((x) => x.todo === 'reto');
+      if (wd === 1 && leer.length) push('carrera', 'morning', `Tu lección de la semana: ${leer[0].lesson.t}`, `${leer.length > 1 ? `Y ${leer.length - 1} más. ` : ''}Cinco minutos de lectura y un reto para aplicarla en el trabajo.`, `#/carrera?leccion=${leer[0].lesson.id}`, 'carrera-leer');
+      if (wd === 4 && reto.length) push('carrera', 'afternoon', '¿Ya aplicaste tu reto de la semana?', `${reto[0].lesson.reto}`, `#/carrera?leccion=${reto[0].lesson.id}`, 'carrera-reto');
+      if (wd === 3) { const n = reviewDue(s, day).length; if (n >= 3) push('carrera', 'afternoon', 'Repaso de lo aprendido', `${n} preguntas de lecciones y cursos anteriores, para que no se olviden.`, '#/carrera?repaso=1', 'carrera-repaso'); }
+      for (const tm of teamStatus(s, day)) {
+        if (tm.state === 'today' || (tm.state === 'late' && wd >= 1 && wd <= 5 && tm.late <= 14)) push('carrera', 'morning', tm.state === 'today' ? `Hoy toca tu reunión uno a uno con ${tm.m.name}` : `Reunión uno a uno atrasada con ${tm.m.name}`, tm.m.goal ? `Su meta: ${tm.m.goal}.` : 'Empieza con «¿Qué tienes en mente?» y deja que hable primero.', `#/carrera?ver=equipo&persona=${tm.m.id}`, `uno-${tm.m.id}`);
+      }
+    } catch { /* sin datos de carrera, nada que avisar */ }
   }
 
   // Informe semanal (1.17): el domingo en la noche (no antes de las 6 p. m.), si aún no lo abres.

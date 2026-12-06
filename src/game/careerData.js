@@ -10,9 +10,9 @@ const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 export const MAX_FOCUS = 3;
 
 export function defaultCareer() {
-  // 2.3: courses (módulos de los cursos), certs (cursos completos), books (estado de cada libro), myBooks (libros
+  // 2.4: review (repaso espaciado). 2.3: courses (módulos de los cursos), certs (cursos completos), books (estado de cada libro), myBooks (libros
   // que agregaste tú) y path (el camino de aprendizaje elegido).
-  return { focus: [], pace: 'semanal', weekGoal: 1, lessons: {}, ranks: {}, exams: {}, assess: [], log: [], feedback: [], team: [], courses: {}, certs: {}, books: {}, myBooks: [], path: null };
+  return { focus: [], pace: 'semanal', weekGoal: 1, lessons: {}, ranks: {}, exams: {}, assess: [], log: [], feedback: [], team: [], courses: {}, certs: {}, books: {}, myBooks: [], path: null, review: {} };
 }
 
 // Deja `career` en buen estado (lo llama ensurePlus).
@@ -48,6 +48,9 @@ export function cleanCareer(c) {
     b.log = b.log.filter((x) => isObj(x) && isDay(x.day)).slice(-120);
   }
   if (!isObj(c.path) || !PATH[c.path.id] || !isDay(c.path.start)) c.path = null;
+  // 2.4: repaso espaciado — por pregunta, en qué caja va y cuándo vuelve.
+  if (!isObj(c.review)) c.review = {};
+  for (const k of Object.keys(c.review)) { const r = c.review[k]; if (!isObj(r) || !isDay(r.due) || !(Number(r.box) >= 0)) delete c.review[k]; }
   return c;
 }
 
